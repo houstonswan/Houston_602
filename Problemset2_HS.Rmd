@@ -1,0 +1,233 @@
+---
+title: "Homework 2: Probability and Uncertainty"
+subtitle: "POLS 602"
+author: "Houston Swan"
+output: html_document
+---
+
+```{r setup, message = FALSE}
+library(tidyverse)
+library(stargazer)
+
+set.seed(9274)
+
+n <- 1000
+```
+
+# Part One
+
+## simulate the DGP
+
+```{r}
+# create a function from the data-generating process
+# outcome = y, treatment = x, confounder = z
+simulate_data <- function(n) {
+  tibble(z = rnorm(n, 0, 1),
+         x = 0.5 * z + rnorm(n, 0, 1),
+         y = 1 + 2 * x + 3 * z + rnorm(n, 0, 1))
+}
+
+# simulate the Problem 1 dataset
+data <- simulate_data(n)
+
+# fit a linear model of the true DGP
+true_model <- lm(y ~ x + z, data = data)
+
+# print the summary table
+summary(true_model)
+```
+
+## part (a) demonstrate that the coefficient for the treatment variable follows the central limit theorem
+
+```{r}
+# function to simulate one set of data, fit the true model, and return the x coefficient
+get_x <- function(n) {
+  dat <- simulate_data(n)
+  model <- lm(y ~ x + z, data = dat)
+  coef(model)["x"]
+}
+
+# repeat the function 1000 times
+
+n_sims <- 1000
+x_coefs <- replicate(n_sims, get_x(n))
+sim_results <- tibble(estimate = x_coefs)
+
+# plotting the distribution of the samples against normal
+
+ggplot(sim_results, aes(x = estimate)) +
+  geom_histogram(aes( y = after_stat(density)),
+                 bins = 40, fill = "grey", color = "white") +
+  stat_function(fun = dnorm,
+                args = list(mean = mean(sim_results$estimate),
+                            sd = sd(sim_results$estimate)),
+                linewidth = 1) +
+  geom_vline(xintercept = 2, linetype = "dashed") +
+  labs(title = "Distribution of treatment coefficient (true model)",
+       x = "Estimated coefficient on x",
+       y = "Density")
+```
+
+the plot shows that the distribution is approximately normal and centered on 2.
+
+```{r}
+mean(sim_results$estimate)
+sd(sim_results$estimate)
+```
+
+## part (b) compute the bootstrapped standard error for x
+
+```{r}
+# a function that resamples the data with replacement, refits the true model, and returns the x coefficients
+boot_x <- function(dat) {
+  boot_dat <- slice_sample(dat, n = nrow(dat), replace = TRUE)
+  model <- lm(y ~ x + z, data = boot_dat)
+  coef(model)["x"]
+}
+
+# repeat bootstrap function 1000 times
+n_boot <- 1000
+boot_coefs <- replicate(n_boot, boot_x(data))
+
+# bootstrapped standard errors
+sd(boot_coefs)
+
+# standard error from true model to compare
+summary(true_model)$coefficients["x", "Std. Error"]
+```
+
+## part (c) fit a model that omits the confounding variable
+
+```{r}
+omit_model <- lm(y ~ x, data = data)
+summary(omit_model)
+
+# function to simulate data, fit model without z, and return the x coefficient
+
+get_x_omitmodel <- function(n) {
+  dat <- simulate_data(n)
+  model <- lm(y ~ x, data = dat)
+  coef(model)["x"]
+}
+
+# repeat function 1000 times
+omit_coefs <- replicate(n_sims, get_x_omitmodel(n))
+omit_results <- tibble(estimate = omit_coefs)
+
+# plot the distribution against a normal
+ggplot(omit_results, aes(x = estimate)) +
+  geom_histogram(aes(y = after_stat(density)),
+                 bins = 40, fill = "grey", color = "white") +
+  stat_function(fun = dnorm,
+                args = list(mean = mean(omit_results$estimate),
+                            sd = sd(omit_results$estimate)),
+                linewidth = 1) +
+  geom_vline(xintercept = 2, linetype = "dashed") +
+  labs(title = "Distribution of treatment coefficient omitting z",
+       x = "Estimated coefficient on x",
+       y = "Density")
+
+# center and spread
+mean(omit_results$estimate)
+sd(omit_results$estimate)
+```
+
+### what does this mean?
+
+Even though both models' coefficients had approximately normal sampling distributions, omitting the confounding variable biased the estimates away from the true value of 2. The CLT gives us confidence in the shape of a distribution, but it cannot fix an error that arises from misspecified models. Since a t-test assumes the distribution is centered on the truth, it would reject the true value of 2 with high confidence, because a significant result only accounts for sampling error, not for whether the model is correct.
+
+# Part Two
+
+I've chosen to simulate a dataset for part two. I will use the example discussed in class, the effect of mailers on voting turnout
+
+```{r}
+n2 <- 5000
+
+p2_data <- tibble(
+  mailer = rbinom(n2, size = 1, prob = 0.5),
+  voted = rbinom(n2, size = 1, prob = 0.4 + 0.03 * mailer)
+
+)
+# in this simulated data the true effect of the mailer raises turnout by 3 percentage points
+
+p2_data %>%
+  group_by(mailer) %>%
+  summarize(turnout = mean(voted), n = n())
+```
+
+Hypotheses
+
+- H0: mean turnout is the same in both groups
+- H1: mean turnout differs between the groups
+
+I will conduct a t-test since we can not know the true population standard deviation in a real research setting
+
+The convention of a 0.05 significance level will be applied to the test
+
+this means that the test accepts a 5% chance of rejecting the null when it's actually true
+
+## T-Test
+
+```{r}
+t.test(voted ~ mailer, data = p2_data)
+```
+
+interpretation: With a p-value of 5.698e-05 we can reject the null hypothesis
+
+decision rule = p < 0.05 and the t-value is well beyond the 1.96 cutoff
+
+substantively we can conclude that the test provides evidence of the mailers increasing turnout from 39.3% to 44.9%, a 5.6 percentage point increase
+
+with random assignment we can interpret this difference in means as a causal effect
+
+## part (b)
+
+```{r}
+# linear model
+p2_model <- lm(voted ~ mailer, data = p2_data)
+summary(p2_model)
+```
+
+interpretation: The coefficient on mailer must be multiplied by 100 to get the percentage point increase meaning that receiving a mailer raised the probability of voting by about 5.6 percentage points on average. The Std. Error tells us how much the estimate would typically vary from sample to sample (about 1.4 percentage points). A t-value of ~4.03 means that the estimate is about 4 standard errors away from zero and with a p-value ~0.000057 says that if the mailer truly had no effect, a coefficient this far from zero would occur by chance less than 0.01% of the time. The coefficient in the linear model equals the difference in means and the t-value and p-value are near matches from the t-test.
+
+## (c) permutation test
+
+```{r}
+# test statistic: difference in mean turnout
+obs_diff <- mean(p2_data$voted[p2_data$mailer == 1]) - mean(p2_data$voted[p2_data$mailer == 0])
+
+# function that shuffles the mailer labels and recomputes the difference in means
+perm_diff <- function(dat) {
+  shuffled <- sample(dat$mailer)
+  mean(dat$voted[shuffled == 1]) - mean(dat$voted[shuffled == 0])
+}
+
+# null distribution, shuffling 100,000 times
+n_perm <- 100000
+perm_diffs <- replicate(n_perm, perm_diff(p2_data))
+perm_results <- tibble(diff = perm_diffs)
+
+# two-tailed permutation p-value: share of shuffled differences that are at least as extreme as observed
+mean(abs(perm_results$diff) >= abs(obs_diff))
+
+# plot for null distribution and mark observed stat
+ggplot(perm_results, aes(x = diff)) +
+  geom_histogram(bins = 50, fill = "grey", color = "white") +
+  geom_vline(xintercept = obs_diff, color = "red", linewidth = 1) +
+  geom_vline(xintercept = -obs_diff, color = "red", linetype = "dashed") +
+  labs(title = "Permutation null distribution of diff in mean turnout",
+       x = "Difference in mean turnout",
+       y = "Count")
+```
+
+interpretation: All 3 p values fall below 0.05, so all three reject the null hypothesis that the mailer had no effect on turnout.
+
+The t-test and linear model assume the distribution of the difference in means is normal centered at zero, with a spread of about 0.014. The permutation test instead builds the null distribution from the shuffling and counts how many shuffles land in the tail.
+
+My histogram shows that the distribution is normal, centered at zero with a SD of about 0.014
+
+The permutation null distribution is approximately normal because of the CLT, since the sample is large.
+
+Since the result of the shuffling is a similar curve to what the t-test assumed both methods produce similar p-values.
+
+The permutation p-value differs slightly due to the random shuffling.
