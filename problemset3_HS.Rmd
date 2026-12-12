@@ -1,0 +1,262 @@
+---
+title: "Problem Set 3"
+author: "Houston Swan"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+## (1)
+
+The authors frame the goal of their work to be causal inference. They do not make a clear causal claim in their paper, but their language tells the reader that is the goal. They say many times that they "estimate the effect". In one section they refer to their estimates as "conservative" because controlling for challenger quality and spending could absorb part of roll-call voting's effect. This is a clear tell that they are concerned with a causal effect, you would not worry about this if you were merely analyzing associations. In my opinion, they do not do enough to plainly state these goals and in some parts of the paper they even say that they are investigating a relationship, which speaks to association rather than causality. Their hypothesis compares two different incumbents from districts with identical preferences, but in their conclusions they talk about what happens when the same member shifts toward the extreme. These seem like two different questions and evidence from comparing members does not necessarily tell you what happens to a single member given their roll-call voting.
+
+## (2)
+
+The authors are not clear about their estimands and do not seem to distinguish their theoretical estimand from their empirical estimand. Given their analyses, their theoretical estimand for treatment is the concept of ideological extremity, voting with the party's extreme. The theoretical estimand for their outcomes are vote share, the probability of reelection, and seat safety. For all of their analysis the population of interest is House members. For the empirical estimand, the authors take a sample of house members within contested races and limits their analysis to non-freshman house members. I think that they could clarify these estimands in their work by stating their target population plainly and explain more about how their sampling strategy restrictions relate to it. I imagine their are inferential consequences to their sampling strategy, and they could benefit from stating them more plainly.
+
+## (3)
+
+To connect their theoretical estimand to their empirical estimand and identify a causal effect, the authors rely on a control variable strategy. With a strong control variable approach they can make a stronger argument that the strict exogeneity assumption is plausible. The authors assume that among incumbents whose districts have the same presidnetial vote, who face similar challengers, spending, and national conditions, which members vote more extremely has nothing to do with anything else that affects their vote share. I believe this is a selection on observables strategy, and the authors never plainly state this in their paper. They estimate within each year separately by comparing only members running under the same national conditions. This means that anything shared by every race in a given year will drop out. They also conduct robustness checks that help support their identification strategy, but this doesn't mean that the endogeneity concerns are solved.
+
+## (4)
+
+Given that their goal seems to be causal inference, I don't think that enough has been done to interpret the regression coefficients as credible causal effects. The control variable strategy does give enough support that the results can add to our knowledge about the relationship in question, but it does not satisfy the concerns about endogeneity. For example, reverse causation is a concern given that members who expect a tough race may moderate their roll-call vote beforehand. Also, a Democrat from a district that is more liberal than its presidential vote suggests could vote more liberally and win more comfortably. In this case, extremity look less costly. Their decision to estimate within-year helps remove some concern for confounding variables, but they never compare the same member over time. As for measurement, I believe that their operationalizations are credible, but maybe a different measure of challenger quality could help given that they currently rely on a yes/no measure. Overall, the data and model does a good job of representing the real data-generating process, but further work could support their findings through alternate research designs that lend to causal identification, such looking at individual members over time.
+
+## (5)
+
+Despite some weaknesses and the lack of an explicit causal framing or stated identification arument, their research still lends to our understanding of the world. They are able to show a clear relationship between roll-call voting and electoral success. In my opinion these are interesting findings for two main reasons. On their surface it is counter intuitive that politicans face electoral consequences for following their party more extremely, but given the electoral institutions and Downsian logic, it makes sense. Elected officials are tasked with representing the broad constituency of their electorate once they are in office, not just those that helped them get there. Following this logic, the findings of this paper show how this can play out. When a politican leans too far in either direction, they lose the support of more voters on the other side and are less likely to win relection. The authors explain well how their work fits into our previous understanding of these relationships.
+
+
+## Part Two
+
+```{r setup, message = FALSE}
+library(tidyverse)
+
+# set working directory
+
+setwd("D:/602/ProblemSet_3")
+```
+
+### Part 2 (a) load the data, keep complete cases on the two thermometers, set Democrat as the reference party
+
+```{r}
+thermometers <- read_csv("thermometers_hw03.csv") %>%
+  drop_na(ft_police, ft_muslim) %>%
+  mutate(party_id = relevel(factor(party_id), ref = "Democrat"))
+
+nrow(thermometers)
+levels(thermometers$party_id)
+count(thermometers, party_id)
+```
+
+### (b) regress the feeling thermometer for police on party
+
+```{r}
+model1 <- lm(ft_police ~ party_id, data = thermometers)
+summary(model1)
+```
+
+interpretation for coefficient and intercept
+
+since the thermometer runs from 0 to 100 and the baseline reference group is democrats, the intercept shows the baseline level of support for police for democrats and each coefficient shows how each group compares in support for the police compared to the democrats (for example republicans answer on average 20 points higher than democrats on the thermometer coefficient is 19.6063)
+
+how to recover each party's sample mean from the coefficients "b" will be used as the coef marker
+
+the intercept + the party coefficient = the party mean
+
+```{r}
+b <- coef(model1)
+b["(Intercept)"]                               # Democrat
+b["(Intercept)"] + b["party_idIndependent"]    # Independent
+b["(Intercept)"] + b["party_idNot sure"]       # Not sure
+b["(Intercept)"] + b["party_idOther"]          # Other
+b["(Intercept)"] + b["party_idRepublican"]     # Republican
+
+# check against the party means directly from the data
+
+thermometers %>%
+  group_by(party_id) %>%
+  summarize(mean_police = mean(ft_police))
+```
+
+the numbers match, yay
+
+### (c)
+
+```{r}
+# pooled model, one intercept and party ignored
+
+pooled_model <- lm(ft_police ~ ft_muslim, data = thermometers)
+
+# party fixed effects model, one intercept for each party
+
+partyfe_model <- lm(ft_police ~ ft_muslim + party_id, data = thermometers)
+
+# coefficients from each
+
+coef(pooled_model)["ft_muslim"]
+coef(partyfe_model)["ft_muslim"]
+summary(partyfe_model)
+```
+
+I am suprised that the sign of the coefficient flipped from the pooled model to the fixed effects model. Pooled (-0.085) and fixed effects (+0.017)
+
+Since parties differ in both how they feel about muslims and police, adding party to the model changes the slope.
+
+the pooled slope mixes comparisons between parties with comparisons within parties. Democrats and Republicans have opposite views and the between party comparisons produce a negative slope because of this.
+
+the fixed effects model compares people only to other people in the same party and estimates a single slope shared by all parties.
+
+This is omitted variable bias since leaving party out of the pooled model allows party differences to change the coefficient for ft_muslim
+
+### (d)
+
+```{r}
+## the demeaning by party process
+
+# each party's mean for every respondent, then subtract it
+thermometers <- thermometers %>%
+  group_by(party_id) %>%
+  mutate(police_party_mean = mean(ft_police),
+         muslim_party_mean = mean(ft_muslim),
+         police_demean = ft_police - police_party_mean,
+         muslim_demean = ft_muslim - muslim_party_mean) %>%
+  ungroup()
+
+# regressing the demeaned police on demeaned muslim
+
+demeaned_model <- lm(police_demean ~ muslim_demean, data = thermometers)
+summary(demeaned_model)
+
+# comparison to the party fixed effects coefficients
+coef(demeaned_model)["muslim_demean"]
+coef(partyfe_model)["ft_muslim"]
+```
+
+they are the same
+
+```{r}
+# split the variance of ft_muslim into within party and between party
+
+total_var   <- var(thermometers$ft_muslim)
+within_var  <- var(thermometers$muslim_demean)
+between_var <- var(thermometers$muslim_party_mean)
+
+# the share of total variance that is within party
+within_var / total_var
+
+# this should be equal to the total variance
+within_var + between_var
+
+#total variance
+total_var
+```
+
+The share of the total variance of ft_muslim that is within party is 0.8367202
+
+The fixed effects estimator uses the within party variance to estimate the coefficient and the between party variance is is absorbed by the party intercepts
+
+### (e)
+
+```{r}
+# estimate the pooled model
+pooled_model <- lm(ft_police ~ ft_muslim, data = thermometers)
+
+# add the neighborhood fixed effects
+
+hood_fe_model <- lm(ft_police ~ ft_muslim + neighborhood, data = thermometers)
+
+# compare the coefficient and standard errors across the three models
+
+comparison <- tibble(
+  model     = c("Pooled", "Party FE", "Neighborhood FE"),
+  estimate  = c(coef(pooled_model)["ft_muslim"],
+                coef(partyfe_model)["ft_muslim"],
+                coef(hood_fe_model)["ft_muslim"]),
+  std_error = c(summary(pooled_model)$coefficients["ft_muslim", "Std. Error"],
+                summary(partyfe_model)$coefficients["ft_muslim", "Std. Error"],
+                summary(hood_fe_model)$coefficients["ft_muslim", "Std. Error"]),
+  resid_sd  = c(sigma(pooled_model), sigma(partyfe_model), sigma(hood_fe_model)),
+  n_coefs   = c(length(coef(pooled_model)), length(coef(partyfe_model)), length(coef(hood_fe_model)))
+)
+comparison
+
+# share of ft_muslim variance that is within neighborhoods
+
+hood_within_var <- thermometers %>%
+  group_by(neighborhood) %>%
+  mutate(muslim_hood_demean = ft_muslim - mean(ft_muslim)) %>%
+  ungroup() %>%
+  pull(muslim_hood_demean) %>%
+  var()
+
+hood_within_var / total_var
+```
+
+the standard errors increase across the 3 models, pooled has the lowest (0.0116) Party FE has slightly more (0.0121) and Neighborhood FE has the highest (0.0296)
+
+The change in the standard errors across the models is due to the amount of variation in the predictors. The pooled model uses all the variation so it has the smallest SE, the party FE model loses very little variation but since party also explains part of the police ratings the two cancel out and the SE barely rises.
+
+The neighborhood FE model absorbs most of the variation and since explains little about police ratings it gives the largest SE of the three models.
+
+Using fixed effects comes at a cost to the amount of variation in the data that the model can utilize.
+
+### (f)
+
+```{r}
+# adding the demographic controls to the party fixed effects model
+
+partyfe_controls_model <- lm(ft_police ~ ft_muslim + party_id + educ + race + sex, data = thermometers)
+
+# compare the coefficient before and after adding controls
+summary(partyfe_model)$coefficients["ft_muslim", ]
+summary(partyfe_controls_model)$coefficients["ft_muslim", ]
+```
+
+since the coefficient increased once the model included demographic controls, the party fixed effects only removed differences between parties. The demographic variables like education and race vary within the parties and they are related to both thermometers so the party fixed effects couldn't account for them.
+
+If the coefficient had not changed we could conclude that the demographic variables were not confounding the relationship beyond what party already captured. We could not conclude that no other confounding variables remained or that the estimate is causal.
+
+### (g)
+
+```{r}
+# the interaction model
+
+interaction_model <- lm(ft_police ~ ft_muslim * party_id, data = thermometers)
+summary(interaction_model)
+
+# each party's slope
+
+bi <- coef(interaction_model)
+party_slopes <- tibble(
+  party = levels(thermometers$party_id),
+  slope = c(bi["ft_muslim"],
+            bi["ft_muslim"] + bi["ft_muslim:party_idIndependent"],
+            bi["ft_muslim"] + bi["ft_muslim:party_idNot sure"],
+            bi["ft_muslim"] + bi["ft_muslim:party_idOther"],
+            bi["ft_muslim"] + bi["ft_muslim:party_idRepublican"])
+)
+party_slopes
+
+# F-Test
+anova(partyfe_model, interaction_model)
+
+# compare across the three models
+
+fit_comparison <- tibble(
+  model     = c("Pooled", "Party FE", "Interaction"),
+  r_squared = c(summary(pooled_model)$r.squared,
+                summary(partyfe_model)$r.squared,
+                summary(interaction_model)$r.squared),
+  rmse      = c(sqrt(mean(resid(pooled_model)^2)),
+                sqrt(mean(resid(partyfe_model)^2)),
+                sqrt(mean(resid(interaction_model)^2)))
+)
+fit_comparison
+```
+
+The slopes for each group differ but only slightly. Each group has a slope coefficient of nearly zero. The results of the F-test reject the null hypothesis that the slopes are the same.
+
+Substantively, the differences in the slopes are very small. When we allow for separate slopes the R squared rises only slightly as well and the rmse lowers slightly.
+
+We can conclude that the common-slope restriction is not supported and allowing separate slopes barely improves the model

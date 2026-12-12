@@ -1,0 +1,132 @@
+---
+title: "Problem Set 4"
+author: "Houston Swan"
+output: html_document
+---
+
+```{r setup, message = FALSE}
+library(tidyverse)
+
+setwd("D:/602/ProblemSet_4")
+```
+
+## (a)
+
+```{r, message = FALSE}
+# Load the data and keep respondents with values on both thermometers
+
+thermometers4 <- read_csv("thermometers_hw04.csv") %>%
+  drop_na(ft_immig, ft_dem) %>%
+  mutate(immig_ord = case_when(
+    ft_immig < 20 ~ 1,
+    ft_immig < 40 ~ 2,
+    ft_immig < 60 ~ 3,
+    ft_immig < 80 ~ 4,
+    ft_immig <= 100 ~ 5
+  ))
+
+nrow(thermometers4)
+count(thermometers4, immig_ord)
+
+# regress the new variable on ft_dem
+
+model1 <- lm(immig_ord ~ ft_dem, data = thermometers4)
+summary(model1)
+```
+
+interpretation - This is an ordinal variable as an outcome so the coefficient of 0.016 means that for each 1 point increase in warmth toward the Democratic Party, the predicted immigrant category rises by about 0.016 categories, on average. the assumption here in OLS is that the distance between categories is equal.
+
+## (b)
+
+```{r}
+# creating the binary variables for k = 2 to 5
+thermometers4 <- thermometers4 %>%
+  mutate(atleast2 = as.numeric(immig_ord >= 2),
+         atleast3 = as.numeric(immig_ord >= 3),
+         atleast4 = as.numeric(immig_ord >= 4),
+         atleast5 = as.numeric(immig_ord >= 5))
+
+# regress each binary variable on ft_dem
+model_k2 <- lm(atleast2 ~ ft_dem, data = thermometers4)
+model_k3 <- lm(atleast3 ~ ft_dem, data = thermometers4)
+model_k4 <- lm(atleast4 ~ ft_dem, data = thermometers4)
+model_k5 <- lm(atleast5 ~ ft_dem, data = thermometers4)
+
+# report the slopes
+
+k_slopes <- tibble(
+  k     = 2:5,
+  slope = c(coef(model_k2)["ft_dem"], coef(model_k3)["ft_dem"],
+            coef(model_k4)["ft_dem"], coef(model_k5)["ft_dem"])
+)
+k_slopes
+
+# compare to the slope of the original model
+sum(k_slopes$slope)
+coef(model1)["ft_dem"]
+```
+
+the slopes for each category are different, in particular the slope for category 4 is the largest. This suggests that the relationship between the categories and ft_dem is not the same at every step. A warmer view of democrats changes the chance of clearing some of the group thresholds more than others, it depends on where they are at on the scale. If you sum all of the slopes together you get the same slope from the original model. This is because the original slope in part (a) combines four different effects into one number, this hides how the effect differs between categories.
+
+## (c)
+
+```{r}
+# plot the residuals against the fitted values for model in part (a)
+
+# gather the fitted values and residuals from the models
+
+resid_ord <- tibble(fitted = fitted(model1),   residual = resid(model1))
+resid_k3  <- tibble(fitted = fitted(model_k3), residual = resid(model_k3))
+
+# ordinal model part (a)
+ggplot(resid_ord, aes(x = fitted, y = residual)) +
+  geom_point(alpha = 0.1) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Residuals vs. fitted values: ordinal model (a)",
+       x = "Fitted values", y = "Residuals")
+
+# binary model k = 3
+
+ggplot(resid_k3, aes(x = fitted, y = residual)) +
+  geom_point(alpha = 0.1) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Residuals vs. fitted values: binary model (k = 3)",
+       x = "Fitted values", y = "Residuals")
+```
+
+The residuals fall on parallel lines that stay the same distance apart, because the outcome only takes a few values. But as the fitted values increase, the dots on the lines far below zero become lighter, meaning fewer people are there, while the dots near zero stay dark. More of the residuals end up concentrated near zero, so the spread of the residuals shrinks as the fitted values rise. The variance of the errors is not constant. This is a violation of the homoscedasticity assumption and is by construction for ordinal data.
+
+## (d)
+
+```{r}
+# the loop
+
+K_values <- c(3, 5, 10, 50, 100)   # the numbers of categories to try
+results  <- tibble()                # empty table to collect results
+
+for (K in K_values) {
+  # divide ft_immig into K equal-width categories
+  dat <- thermometers4 %>%
+    mutate(immig_cat = pmin(floor(ft_immig * K / 100) + 1, K))
+
+  # regress the category number on ft_dem
+  m <- lm(immig_cat ~ ft_dem, data = dat)
+
+  # save K, the slope in categories, the slope converted to thermometer points, and R-squared
+  results <- bind_rows(results, tibble(
+    K               = K,
+    slope_category  = coef(m)["ft_dem"],
+    slope_points    = coef(m)["ft_dem"] * 100 / K,
+    r_squared       = summary(m)$r.squared
+  ))
+}
+
+results
+
+# comparison: the raw thermometer regressed on ft_dem
+raw_model <- lm(ft_immig ~ ft_dem, data = thermometers4)
+coef(raw_model)["ft_dem"]
+summary(raw_model)$r.squared
+```
+
+Interpretation - As K increase, the converted slope and R-squared both rise. They converge toward the raw thermometers regression slope and R-squared values. It seems that when we split into categories or groups information gets lost. The fewer the categories the more is lost. The more categories we add the closer we get to the original slope and r-squared values. This implies that OLS works better with more, evenly spaced categories and we should consider this when treating ordinal data as numeric. On a typical ordinal scale when K is equal to or less than 5 you can not check how much information was lost, and you don't know whether the categories are evenly spaced. Any approximation by OLS on ordinal data depends on how the categories were formed and numbered.
